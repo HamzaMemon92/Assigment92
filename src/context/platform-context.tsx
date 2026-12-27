@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useSyncExternalStore,
 } from "react";
 import { INITIAL_PLATFORM_STATE } from "@/data/seed";
@@ -14,7 +15,19 @@ import {
   savePlatformState,
   syncProviderStatusAndModels,
 } from "@/lib/storage";
-import type { ActivityEvent, PlatformState } from "@/types/platform";
+import type {
+  ActivityEvent,
+  MCPToolSummary,
+  PlatformState,
+} from "@/types/platform";
+
+const DEFAULT_GITHUB_AGENT_MCP_TOOLS = [
+  "get_me",
+  "search_repositories",
+  "get_file_contents",
+  "list_issues",
+  "search_issues",
+];
 
 interface PlatformContextValue {
   state: PlatformState;
@@ -94,37 +107,119 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [setState]
   );
 
+  const autoConnectedMcpRef = useRef(false);
+
+  const syncEnvironmentConnections = useCallback(
+    async (isCancelled: () => boolean) => {
+      try {
+        const provRes = await fetch("/api/providers");
+        if (provRes.ok && !isCancelled()) {
+          const data = (await provRes.json()) as {
+            envConfigured?: Record<string, boolean>;
+            geminiModels?: string[];
+          } | null;
+          if (data?.envConfigured && !isCancelled()) {
+            const envMap = data.envConfigured;
+            setState((prev) =>
+              syncProviderStatusAndModels(prev, envMap, data.geminiModels)
+            );
+          }
+        }
+      } catch {
+        // Ignore transient network errors during initial env status check
+      }
+
+      if (autoConnectedMcpRef.current || isCancelled()) return;
+
+      const snapshot = getClientSnapshot();
+      const githubServer = snapshot.mcpServers.find((s) => s.isGenuineGitHub);
+      if (
+        !githubServer ||
+        githubServer.status !== "disconnected" ||
+        githubServer.discoveredTools.length > 0
+      ) {
+        return;
+      }
+
+      try {
+        const statusRes = await fetch("/api/mcp/status");
+        if (!statusRes.ok || isCancelled()) return;
+        const statusData = (await statusRes.json()) as {
+          githubTokenConfigured?: boolean;
+        } | null;
+        if (!statusData?.githubTokenConfigured || isCancelled()) return;
+
+        autoConnectedMcpRef.current = true;
+        const connectRes = await fetch("/api/mcp/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            endpoint: githubServer.endpoint,
+            transport: githubServer.transport,
+            isGenuineGitHub: true,
+            readOnly: true,
+          }),
+        });
+        if (!connectRes.ok || isCancelled()) return;
+
+        const connData = (await connectRes.json()) as {
+          ok?: boolean;
+          serverInfo?: { name?: string; version?: string };
+          discoveredTools?: MCPToolSummary[];
+        };
+        if (!connData?.ok || isCancelled()) return;
+
+        const tools = Array.isArray(connData.discoveredTools)
+          ? connData.discoveredTools
+          : [];
+        const defaultAgentMcpTools = DEFAULT_GITHUB_AGENT_MCP_TOOLS.filter(
+          (name) => tools.some((t) => t.name === name)
+        );
+
+        setState((prev) => ({
+          ...prev,
+          mcpServers: prev.mcpServers.map((s) =>
+            s.id === githubServer.id
+              ? {
+                  ...s,
+                  status: "connected",
+                  lastCheckedAt: new Date().toISOString(),
+                  lastError: undefined,
+                  serverInfo: connData.serverInfo,
+                  discoveredTools: tools,
+                }
+              : s
+          ),
+          agents: prev.agents.map((agent) =>
+            agent.id === "agent-repo-analyst" &&
+            agent.assignedMcpTools.length === 0 &&
+            defaultAgentMcpTools.length > 0
+              ? { ...agent, assignedMcpTools: defaultAgentMcpTools }
+              : agent
+          ),
+        }));
+      } catch {
+        // Ignore transient network errors during startup MCP sync
+      }
+    },
+    [setState]
+  );
+
   const resetDemoState = useCallback(() => {
     clearPlatformState();
+    autoConnectedMcpRef.current = false;
     clientStateCache = INITIAL_PLATFORM_STATE;
     emitChange();
-  }, []);
+    void syncEnvironmentConnections(() => false);
+  }, [syncEnvironmentConnections]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/providers")
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            envConfigured?: Record<string, boolean>;
-            geminiModels?: string[];
-          } | null
-        ) => {
-          if (cancelled || !data?.envConfigured) return;
-          const envMap = data.envConfigured;
-          setState((prev) =>
-            syncProviderStatusAndModels(prev, envMap, data.geminiModels)
-          );
-        }
-      )
-      .catch(() => {
-        // Ignore transient network errors during initial env status check
-      });
+    void syncEnvironmentConnections(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [setState]);
+  }, [syncEnvironmentConnections]);
 
   return (
     <PlatformContext.Provider
