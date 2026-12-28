@@ -214,6 +214,10 @@ export default function AgentsPage() {
 
   const openCreateModal = () => {
     const defaultProv =
+      enabledProviders.find((p) => p.id === "ollama" && p.status === "ready") ??
+      enabledProviders.find(
+        (p) => p.id === "openrouter" && p.status === "ready"
+      ) ??
       enabledProviders.find((p) => p.id === "gemini" && p.status === "ready") ??
       enabledProviders.find((p) => p.id === "demo") ??
       enabledProviders[0] ??

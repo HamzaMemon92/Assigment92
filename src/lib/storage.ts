@@ -50,7 +50,7 @@ function ensureBuiltInProviders(state: PlatformState): PlatformState {
     agents: hasRetiredAgentProvider
       ? state.agents.map((a) =>
           RETIRED_PROVIDER_IDS.has(a.providerId)
-            ? { ...a, providerId: "gemini", model: "gemini-3.5-flash-lite" }
+            ? { ...a, providerId: "ollama", model: "qwen2.5:1.5b" }
             : a
         )
       : state.agents,
@@ -119,6 +119,27 @@ function migrateOpenRouterState(state: PlatformState): PlatformState {
   };
 }
 
+const BUILTIN_OLLAMA_AGENT_IDS = new Set([
+  "agent-india-dubai-billing",
+  "agent-repo-analyst",
+]);
+
+/** Upgrades cached v6 workspaces cleanly to Ollama (qwen2.5:1.5b) defaults without wiping user agents. */
+function migrateV6ToV7OllamaDefault(state: PlatformState): PlatformState {
+  return {
+    ...state,
+    version: PLATFORM_STATE_VERSION,
+    providers: state.providers.map((p) =>
+      p.id === "ollama" ? { ...p, enabled: true } : p
+    ),
+    agents: state.agents.map((agent) =>
+      BUILTIN_OLLAMA_AGENT_IDS.has(agent.id) && agent.providerId === "gemini"
+        ? { ...agent, providerId: "ollama", model: "qwen2.5:1.5b" }
+        : agent
+    ),
+  };
+}
+
 export function loadPlatformState(): PlatformState {
   if (typeof window === "undefined") {
     return INITIAL_PLATFORM_STATE;
@@ -130,7 +151,11 @@ export function loadPlatformState(): PlatformState {
       return INITIAL_PLATFORM_STATE;
     }
     const parsed = JSON.parse(raw) as Partial<PlatformState>;
-    if (!parsed || parsed.version !== PLATFORM_STATE_VERSION) {
+    const isLegacyV6 = parsed?.version === 6;
+    if (
+      !parsed ||
+      (parsed.version !== PLATFORM_STATE_VERSION && !isLegacyV6)
+    ) {
       return INITIAL_PLATFORM_STATE;
     }
 
@@ -165,9 +190,10 @@ export function loadPlatformState(): PlatformState {
         ? parsed.activities
         : INITIAL_PLATFORM_STATE.activities,
     };
-    return migrateOpenRouterState(
+    const migrated = migrateOpenRouterState(
       ensureBuiltInAgents(ensureBuiltInProviders(hydrated))
     );
+    return isLegacyV6 ? migrateV6ToV7OllamaDefault(migrated) : migrated;
   } catch {
     return INITIAL_PLATFORM_STATE;
   }

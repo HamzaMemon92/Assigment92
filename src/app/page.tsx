@@ -44,7 +44,7 @@ export default function OverviewPage() {
   const router = useRouter();
   const { state } = usePlatform();
   const [quickPrompt, setQuickPrompt] = useState("");
-  const [quickTarget, setQuickTarget] = useState("demo");
+  const [quickTarget, setQuickTarget] = useState("ollama");
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [selectedActivity, setSelectedActivity] =
     useState<ActivityEvent | null>(null);
@@ -60,7 +60,8 @@ export default function OverviewPage() {
     (p) => p.id === quickTarget
   )
     ? quickTarget
-    : (quickReadyProviders.find((p) => p.id === "demo")?.id ??
+    : (quickReadyProviders.find((p) => p.id === "ollama")?.id ??
+      quickReadyProviders.find((p) => p.id === "demo")?.id ??
       quickReadyProviders[0]?.id ??
       "demo");
   const activeAgents = state.agents.filter((a) => a.enabled).length;

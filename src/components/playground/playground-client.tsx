@@ -128,6 +128,14 @@ export function PlaygroundClient() {
     ) {
       return queryProvider;
     }
+    const ollama = playableProviders.find(
+      (p) => p.id === "ollama" && p.status === "ready"
+    );
+    if (ollama) return ollama.id;
+    const openrouter = playableProviders.find(
+      (p) => p.id === "openrouter" && p.status === "ready"
+    );
+    if (openrouter) return openrouter.id;
     const gemini = playableProviders.find(
       (p) => p.id === "gemini" && p.status === "ready"
     );
@@ -438,7 +446,7 @@ export function PlaygroundClient() {
     <div className="space-y-4">
       <PageHeader
         title="AI Playground"
-        description="Google Gemini is auto-selected when ready, with Demo Mode and Ollama Auto-Fallback available anytime."
+        description="Ollama (qwen2.5:1.5b) is selected by default when online, with Google Gemini, OpenRouter, and Demo Mode available anytime."
         badge={
           <Badge variant={isSimulatedRuntime ? "simulated" : "success"} dot>
             {isSimulatedRuntime ? "Demo Mode (Simulated)" : "Live Provider"}
@@ -502,16 +510,16 @@ export function PlaygroundClient() {
                   Start a conversation
                 </h3>
                 <p className="mt-1 max-w-md text-xs text-[var(--text-muted)]">
-                  Google Gemini is selected automatically when connected, with
-                  Auto-Fallback to Ollama (qwen2.5:1.5b) or Demo Mode. Connect
-                  more keys in{" "}
+                  Ollama (qwen2.5:1.5b) is selected by default when online, with
+                  Google Gemini, OpenRouter, and Demo Mode available anytime.
+                  Connect additional keys in{" "}
                   <Link
                     href="/providers"
                     className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                   >
                     Models / Providers
                   </Link>{" "}
-                  to unlock live streaming models.
+                  to switch between cloud and local inference.
                 </p>
                 <div className="mt-5 flex flex-wrap justify-center gap-2">
                   {STARTER_PROMPTS.map((sample) => (
