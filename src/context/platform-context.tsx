@@ -117,11 +117,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           const data = (await provRes.json()) as {
             envConfigured?: Record<string, boolean>;
             geminiModels?: string[];
+            cerebrasModels?: string[];
           } | null;
           if (data?.envConfigured && !isCancelled()) {
             const envMap = data.envConfigured;
             setState((prev) =>
-              syncProviderStatusAndModels(prev, envMap, data.geminiModels)
+              syncProviderStatusAndModels(
+                prev,
+                envMap,
+                data.geminiModels,
+                data.cerebrasModels
+              )
             );
           }
         }

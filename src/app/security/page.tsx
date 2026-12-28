@@ -95,6 +95,7 @@ export default function SecurityPage() {
           > = {};
           for (const key of [
             "gemini",
+            "cerebras",
             "openrouter",
             "mistral",
             "openai",
@@ -167,6 +168,12 @@ export default function SecurityPage() {
       label: "Google Gemini",
       envVar: "GEMINI_API_KEY",
       status: providerCreds.gemini,
+      href: "/providers",
+    },
+    {
+      label: "Cerebras Inference",
+      envVar: "CEREBRAS_API_KEY",
+      status: providerCreds.cerebras,
       href: "/providers",
     },
     {

@@ -9,6 +9,7 @@ import {
 
 const ALLOWED_PROVIDERS = new Set<CredentialProviderId>([
   "gemini",
+  "cerebras",
   "openrouter",
   "mistral",
   "openai",

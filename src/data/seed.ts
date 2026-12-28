@@ -30,6 +30,18 @@ export const INITIAL_PLATFORM_STATE: PlatformState = {
       envVarHint: "GEMINI_API_KEY",
     },
     {
+      id: "cerebras",
+      name: "Cerebras Inference",
+      description:
+        "Ultra-fast open-weight inference (~1,800–3,000 tok/s, 1M free tokens/day).",
+      kind: "live",
+      enabled: true,
+      status: "unconfigured",
+      models: ["qwen-3.8-27b", "gpt-oss-120b", "inkling-2-small"],
+      defaultModel: "qwen-3.8-27b",
+      envVarHint: "CEREBRAS_API_KEY",
+    },
+    {
       id: "openrouter",
       name: "OpenRouter",
       description: "Unified gateway to multiple hosted open & frontier models.",

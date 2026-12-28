@@ -147,22 +147,24 @@ export function clearPlatformState(): void {
   }
 }
 
-export function applyDiscoveredGeminiModels(
+/** Syncs newly discovered models onto a live provider and updates matching agents if needed. */
+export function applyDiscoveredProviderModels(
   prev: PlatformState,
-  geminiModels?: string[]
+  providerId: string,
+  models?: string[]
 ): PlatformState {
-  if (!geminiModels || geminiModels.length === 0) return prev;
-  const preferredModel = geminiModels[0];
+  if (!models || models.length === 0) return prev;
+  const preferredModel = models[0];
 
   return {
     ...prev,
     providers: prev.providers.map((p) => {
-      if (p.id !== "gemini") return p;
-      const merged = Array.from(new Set([...geminiModels, ...p.models])).filter(
-        (m) => geminiModels.includes(m) || m === p.defaultModel
+      if (p.id !== providerId) return p;
+      const merged = Array.from(new Set([...models, ...p.models])).filter((m) =>
+        models.includes(m)
       );
-      const nextModels = merged.length > 0 ? merged : geminiModels;
-      const nextDefault = geminiModels.includes(p.defaultModel)
+      const nextModels = merged.length > 0 ? merged : models;
+      const nextDefault = nextModels.includes(p.defaultModel)
         ? p.defaultModel
         : preferredModel;
       return {
@@ -172,17 +174,25 @@ export function applyDiscoveredGeminiModels(
       };
     }),
     agents: prev.agents.map((agent) =>
-      agent.providerId === "gemini" && !geminiModels.includes(agent.model)
+      agent.providerId === providerId && !models.includes(agent.model)
         ? { ...agent, model: preferredModel }
         : agent
     ),
   };
 }
 
+export function applyDiscoveredGeminiModels(
+  prev: PlatformState,
+  geminiModels?: string[]
+): PlatformState {
+  return applyDiscoveredProviderModels(prev, "gemini", geminiModels);
+}
+
 export function syncProviderStatusAndModels(
   prev: PlatformState,
   envMap: Record<string, boolean>,
-  geminiModels?: string[]
+  geminiModels?: string[],
+  cerebrasModels?: string[]
 ): PlatformState {
   const updatedProviders = prev.providers.map((p) => {
     if (p.kind === "simulated") {
@@ -196,8 +206,12 @@ export function syncProviderStatusAndModels(
     };
   });
 
-  return applyDiscoveredGeminiModels(
-    { ...prev, providers: updatedProviders },
-    geminiModels
+  let nextState: PlatformState = { ...prev, providers: updatedProviders };
+  nextState = applyDiscoveredProviderModels(nextState, "gemini", geminiModels);
+  nextState = applyDiscoveredProviderModels(
+    nextState,
+    "cerebras",
+    cerebrasModels
   );
+  return nextState;
 }
