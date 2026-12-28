@@ -1336,6 +1336,10 @@ export async function runAgentTurn(
       throw err;
     }
 
+    console.warn(
+      `[agent-runner] Auto-fallback from ${req.agent.providerId}/${req.agent.model} (${err.code}): ${err.message}`
+    );
+
     const ollamaCred = resolveCredential("ollama", sessionCreds);
     if (req.agent.providerId !== "ollama" && ollamaCred.value) {
       const targetOllama = req.ollamaModel || "qwen2.5:1.5b";

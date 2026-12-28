@@ -555,13 +555,14 @@ async function throwOpenAIHttpError(
   label: string
 ): Promise<never> {
   const errText = await response.text().catch(() => "");
+  const cleanDetail = errText.replace(/\s+/g, " ").trim().slice(0, 140);
   if (response.status === 429 || response.status === 402) {
     const reason =
       response.status === 402
         ? "credits or quota exhausted (HTTP 402)"
         : "rate limit exceeded (HTTP 429)";
     throw new ProviderError(
-      `${label} ${reason}.`,
+      `${label} ${reason}${cleanDetail ? `: ${cleanDetail}` : "."}`,
       response.status,
       "QUOTA_EXCEEDED",
       `Try a :free model, enable Auto-Fallback, or switch to Demo Mode.`
@@ -576,10 +577,45 @@ async function throwOpenAIHttpError(
     );
   }
   throw new ProviderError(
-    `${label} error (HTTP ${response.status})${errText ? `: ${errText.slice(0, 180)}` : ""}`,
+    `${label} error (HTTP ${response.status})${cleanDetail ? `: ${cleanDetail}` : ""}`,
     response.status,
     "UPSTREAM_ERROR"
   );
+}
+
+/** Retries Mistral 1-RPS transient 429 responses once before triggering fallback. */
+async function fetchOpenAICompatWithRetry(params: {
+  providerId: OpenAICompatProviderId;
+  label: string;
+  endpoint: string;
+  headers: Record<string, string>;
+  body: string;
+  timeoutMs: number;
+}): Promise<Response> {
+  const doFetch = async () => {
+    try {
+      return await fetch(params.endpoint, {
+        method: "POST",
+        headers: params.headers,
+        body: params.body,
+        signal: AbortSignal.timeout(params.timeoutMs),
+      });
+    } catch (err) {
+      throw wrapFetchTimeout(params.label, err);
+    }
+  };
+
+  let response = await doFetch();
+  if (params.providerId === "mistral" && response.status === 429) {
+    const retryAfterSec = Number(response.headers.get("retry-after"));
+    const waitMs =
+      Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        ? Math.min(Math.max(retryAfterSec * 1000, 1000), 2500)
+        : 1250;
+    await new Promise((r) => setTimeout(r, waitMs));
+    response = await doFetch();
+  }
+  return response;
 }
 
 async function callOpenAICompatible(
@@ -596,17 +632,14 @@ async function callOpenAICompatible(
     false
   );
 
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(25_000),
-    });
-  } catch (err) {
-    throw wrapFetchTimeout(label, err);
-  }
+  const response = await fetchOpenAICompatWithRetry({
+    providerId,
+    label,
+    endpoint,
+    headers,
+    body,
+    timeoutMs: 25_000,
+  });
 
   if (!response.ok) {
     await throwOpenAIHttpError(response, label);
@@ -647,17 +680,14 @@ async function streamOpenAICompatible(
     true
   );
 
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(45_000),
-    });
-  } catch (err) {
-    throw wrapFetchTimeout(label, err);
-  }
+  const response = await fetchOpenAICompatWithRetry({
+    providerId,
+    label,
+    endpoint,
+    headers,
+    body,
+    timeoutMs: 45_000,
+  });
 
   if (!response.ok) {
     await throwOpenAIHttpError(response, label);

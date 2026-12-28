@@ -219,7 +219,9 @@ export function PlaygroundClient() {
       fallbackUsed?: { from: string; to: string; reason: string };
     }) => {
       const fallbackNotice = data.fallbackUsed
-        ? `Auto-fallback: ${data.fallbackUsed.from} → ${data.fallbackUsed.to}`
+        ? `Auto-fallback: ${data.fallbackUsed.from} → ${data.fallbackUsed.to}${
+            data.fallbackUsed.reason ? ` (${data.fallbackUsed.reason})` : ""
+          }`
         : undefined;
 
       const resolvedProviderId = data.providerId ?? activeProvider.id;
@@ -323,12 +325,14 @@ export function PlaygroundClient() {
               prev ? { ...prev, statusText: message } : prev
             );
           },
-          onFallback: ({ from, to }) => {
+          onFallback: ({ from, to, reason }) => {
             setStreamState((prev) =>
               prev
                 ? {
                     ...prev,
-                    fallbackNotice: `Auto-fallback: ${from} → ${to}`,
+                    fallbackNotice: `Auto-fallback: ${from} → ${to}${
+                      reason ? ` (${reason})` : ""
+                    }`,
                   }
                 : prev
             );
