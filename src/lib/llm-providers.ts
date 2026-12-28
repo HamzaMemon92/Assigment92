@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { estimateTokenCount } from "@/lib/rate-limiter";
 import {
   resolveCredential,
@@ -157,11 +158,28 @@ function scoreGeminiModel(id: string): number {
   return 6;
 }
 
-export async function discoverGeminiModels(apiKey: string): Promise<{
+const GEMINI_MODELS_CACHE_TTL_MS = 15 * 60 * 1000;
+const GEMINI_MODELS_CACHE = new Map<
+  string,
+  { models: string[]; expiresAt: number }
+>();
+
+export async function discoverGeminiModels(
+  apiKey: string,
+  bypassCache = false
+): Promise<{
   ok: boolean;
   status: number;
   models: string[];
 }> {
+  const keyHash = createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+  if (!bypassCache) {
+    const cached = GEMINI_MODELS_CACHE.get(keyHash);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { ok: true, status: 200, models: cached.models };
+    }
+  }
+
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
@@ -189,10 +207,23 @@ export async function discoverGeminiModels(apiKey: string): Promise<{
           id.startsWith("gemini-") && !EXCLUDED_GEMINI_MODEL_PATTERN.test(id)
       );
 
-    const unique = Array.from(new Set(filtered)).sort(
-      (a, b) => scoreGeminiModel(a) - scoreGeminiModel(b) || b.localeCompare(a)
-    );
-    return { ok: true, status: 200, models: unique.slice(0, 10) };
+    const unique = Array.from(new Set(filtered))
+      .sort(
+        (a, b) => scoreGeminiModel(a) - scoreGeminiModel(b) || b.localeCompare(a)
+      )
+      .slice(0, 10);
+
+    if (unique.length > 0) {
+      if (GEMINI_MODELS_CACHE.size > 32) {
+        GEMINI_MODELS_CACHE.clear();
+      }
+      GEMINI_MODELS_CACHE.set(keyHash, {
+        models: unique,
+        expiresAt: Date.now() + GEMINI_MODELS_CACHE_TTL_MS,
+      });
+    }
+
+    return { ok: true, status: 200, models: unique };
   } catch {
     return { ok: false, status: 0, models: [] };
   }
@@ -317,7 +348,7 @@ async function fetchGeminiWithAutoRecovery(
 
   // If the saved/legacy Gemini model ID returned 404, discover active models and retry
   if (response.status === 404) {
-    const discovered = await discoverGeminiModels(apiKey);
+    const discovered = await discoverGeminiModels(apiKey, true);
     const candidates = discovered.models.filter((m) => m !== activeModel);
     for (const candidate of candidates.slice(0, 2)) {
       const retryRes = await invoke(candidate);
@@ -1175,7 +1206,7 @@ export async function testProviderConnection(
       };
     }
 
-    const discovered = await discoverGeminiModels(apiKey);
+    const discovered = await discoverGeminiModels(apiKey, true);
     if (!discovered.ok) {
       return {
         ok: false,
