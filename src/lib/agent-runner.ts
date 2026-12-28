@@ -300,15 +300,56 @@ function parseGitHubTotalCount(result: unknown): number | null {
   }
 }
 
+/** Normalizes snake_case aliases and backfills explicit order/ticket IDs omitted by small models. */
+function normalizePlatformToolArgs(
+  slug: string,
+  rawArgs: Record<string, unknown>,
+  userMessage?: string
+): Record<string, unknown> {
+  const args: Record<string, unknown> = { ...rawArgs };
+  if (slug === "order_status") {
+    const aliasOrderId = args.order_id ?? args.order ?? args.id;
+    if (!args.orderId && typeof aliasOrderId === "string" && aliasOrderId.trim()) {
+      args.orderId = aliasOrderId.trim();
+    }
+    const aliasEmail = args.customer_email ?? args.email;
+    if (!args.customerEmail && typeof aliasEmail === "string" && aliasEmail.trim()) {
+      args.customerEmail = aliasEmail.trim();
+    }
+    if (!args.orderId && !args.customerEmail && userMessage) {
+      const ordMatch = userMessage.match(/\bORD-\d+\b/i);
+      if (ordMatch) args.orderId = ordMatch[0].toUpperCase();
+    }
+  } else if (slug === "ticket_lookup") {
+    const aliasTicketId = args.ticket_id ?? args.ticket ?? args.id;
+    if (!args.ticketId && typeof aliasTicketId === "string" && aliasTicketId.trim()) {
+      args.ticketId = aliasTicketId.trim();
+    }
+    if (!args.ticketId && !args.priority && !args.status && userMessage) {
+      const tktMatch = userMessage.match(/\bTKT-\d+\b/i);
+      if (tktMatch) args.ticketId = tktMatch[0].toUpperCase();
+    }
+  } else if (slug === "datetime_sla") {
+    if (args.businessDays === undefined && args.business_days !== undefined) {
+      args.businessDays = args.business_days;
+    }
+    if (!args.timezone && typeof (args.time_zone ?? args.tz) === "string") {
+      args.timezone = args.time_zone ?? args.tz;
+    }
+  }
+  return args;
+}
+
 async function executeAuthorizedCall(
   call: PlannedToolCall,
   assignedTools: PlatformTool[],
   assignedMcpTools: MCPToolSummary[],
   mcpServer: AgentRunRequest["mcpServer"],
   sessionCreds: SessionCredentialsMap,
-  stepIndex: number
+  stepIndex: number,
+  userMessage?: string
 ): Promise<AgentToolCallTrace> {
-  const args =
+  const rawArgs =
     call.arguments &&
     typeof call.arguments === "object" &&
     !Array.isArray(call.arguments)
@@ -324,13 +365,14 @@ async function executeAuthorizedCall(
         id: `trace-${stepIndex}`,
         kind: "platform",
         toolName: call.name,
-        arguments: args,
+        arguments: rawArgs,
         ok: false,
         error: `Tool "${call.name}" is not assigned or is disabled on this agent.`,
         latencyMs: 0,
       };
     }
 
+    const args = normalizePlatformToolArgs(tool.slug, rawArgs, userMessage);
     const res = await executePlatformTool(tool.slug, args, tool.config);
     return {
       id: `trace-${stepIndex}`,
@@ -343,6 +385,8 @@ async function executeAuthorizedCall(
       latencyMs: res.latencyMs,
     };
   }
+
+  const args = rawArgs;
 
   // MCP tool execution
   const mcpTool = assignedMcpTools.find((t) => t.name === call.name);
@@ -497,21 +541,18 @@ function buildDemoToolPlan(
 
   // 3. Calculator (explicit math expression or GST calculation)
   if (hasTool("calculator")) {
-    const mathSanitized = userMessage.replace(/\b(?:ORD|TKT)-\d+\b/gi, "");
-    const gstMatch = mathSanitized.match(
-      /\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:gst|tax)\b[^\d]+(\d+(?:,\d{3})*(?:\.\d+)?)\b|\b(\d+(?:,\d{3})*(?:\.\d+)?)\b[^\d]+\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:gst|tax)\b/i
-    );
-    const exprMatch = mathSanitized.match(
+    const parsedTax = extractExplicitTaxAndAmount(userMessage);
+    const exprMatch = sanitizeForAmountExtraction(userMessage).match(
       /(?:\(?\s*\d+(?:\.\d+)?\s*[+\-*/%]\s*\d+(?:\.\d+)?(?:\s*[+\-*/%]\s*\d+(?:\.\d+)?)*\s*\)?)/
     );
 
-    if (gstMatch) {
-      const rate = (gstMatch[1] || gstMatch[4] || "18").replace(/,/g, "");
-      const base = (gstMatch[2] || gstMatch[3] || "1000").replace(/,/g, "");
+    if (parsedTax?.baseAmount) {
       plan.push({
         kind: "platform",
         name: "calculator",
-        arguments: { expression: `${base} + (${base} * (${rate} / 100))` },
+        arguments: {
+          expression: `${parsedTax.baseAmount} + (${parsedTax.baseAmount} * (${parsedTax.rate} / 100))`,
+        },
       });
     } else if (exprMatch) {
       plan.push({
@@ -735,8 +776,51 @@ export interface AgentRunCallbacks {
 }
 
 /**
+ * Strips order/ticket IDs, dates, and duration units (e.g. "3 business days")
+ * so tax/pricing extraction never mistakes an SLA day count for a billing amount.
+ */
+function sanitizeForAmountExtraction(userMessage: string): string {
+  return userMessage
+    .replace(/\b(?:ORD|TKT)-\d+\b/gi, "")
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "")
+    .replace(
+      /\b\d+(?:\.\d+)?\s*(?:business\s*)?(?:days?|hrs?|hours?|mins?|minutes?|weeks?|months?)\b/gi,
+      ""
+    );
+}
+
+function extractExplicitTaxAndAmount(userMessage: string): {
+  rate: string;
+  baseAmount?: string;
+} | null {
+  const sanitized = sanitizeForAmountExtraction(userMessage);
+  const rateMatch = sanitized.match(
+    /\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:gst|tax|vat)\b/i
+  );
+  if (!rateMatch) return null;
+
+  const pairMatch = sanitized.match(
+    /\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:gst|tax|vat)\b[^\d\n.;?!]{1,28}(\d+(?:,\d{3})*(?:\.\d+)?)\b|\b(\d+(?:,\d{3})*(?:\.\d+)?)\b[^\d\n.;?!]{1,28}\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:gst|tax|vat)\b/i
+  );
+  const rate = (pairMatch?.[1] || pairMatch?.[4] || rateMatch[1]).replace(
+    /,/g,
+    ""
+  );
+  const rawBase = pairMatch?.[2] || pairMatch?.[3];
+  const cleanBase = rawBase ? rawBase.replace(/,/g, "") : undefined;
+  return {
+    rate,
+    baseAmount:
+      cleanBase && Number.isFinite(Number(cleanBase)) && Number(cleanBase) > 0
+        ? cleanBase
+        : undefined,
+  };
+}
+
+/**
  * If order_status returned a single numeric order total and the user asked for a
- * GST/tax percentage without repeating the base amount, chain the assigned calculator tool.
+ * GST/tax percentage without repeating the base amount (or the planner failed/guessed
+ * a wrong base), chain the assigned calculator tool with the verified order amount.
  */
 async function maybeChainOrderGstCalculator(
   userMessage: string,
@@ -745,19 +829,11 @@ async function maybeChainOrderGstCalculator(
   sessionCreds: SessionCredentialsMap,
   callbacks?: AgentRunCallbacks
 ): Promise<void> {
-  const gstRateOnly = userMessage
-    .replace(/\b(?:ORD|TKT)-\d+\b/gi, "")
-    .match(/\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:gst|tax)\b/i);
+  const parsedTax = extractExplicitTaxAndAmount(userMessage);
   const calculatorTool = req.assignedTools.find(
     (t) => t.enabled && t.slug === "calculator"
   );
-  if (
-    !gstRateOnly ||
-    !calculatorTool ||
-    trace.some(
-      (t) => t.toolName === calculatorTool.name || t.toolName === "calculator"
-    )
-  ) {
+  if (!parsedTax || !calculatorTool) {
     return;
   }
 
@@ -769,23 +845,47 @@ async function maybeChainOrderGstCalculator(
       "orders" in (t.output as Record<string, unknown>)
   );
   const ordersList = (
-    orderStep?.output as { orders?: Array<{ amountValue?: number }> } | undefined
+    orderStep?.output as
+      | { orders?: Array<{ orderId?: string; amountValue?: number }> }
+      | undefined
   )?.orders;
+  const requestedOrd = userMessage.match(/\bORD-\d+\b/i)?.[0]?.toUpperCase();
+  const matchedOrder = Array.isArray(ordersList)
+    ? ordersList.length === 1
+      ? ordersList[0]
+      : requestedOrd
+        ? ordersList.find((o) => o.orderId?.toUpperCase() === requestedOrd)
+        : undefined
+    : undefined;
   const baseAmount =
-    Array.isArray(ordersList) &&
-    ordersList.length === 1 &&
-    typeof ordersList[0]?.amountValue === "number"
-      ? ordersList[0].amountValue
+    typeof matchedOrder?.amountValue === "number"
+      ? matchedOrder.amountValue
       : null;
 
   if (baseAmount === null) return;
 
-  const rate = gstRateOnly[1];
+  const existingCalcIdx = trace.findIndex(
+    (t) => t.toolName === calculatorTool.name || t.toolName === "calculator"
+  );
+  if (existingCalcIdx !== -1) {
+    const existingCalc = trace[existingCalcIdx];
+    const expr = String(existingCalc.arguments?.expression ?? "");
+    const usedVerifiedOrderBase = expr.includes(String(baseAmount));
+    if (
+      existingCalc.ok &&
+      (usedVerifiedOrderBase || Boolean(parsedTax.baseAmount))
+    ) {
+      return;
+    }
+    // Drop invalid or mis-planned pre-lookup calculator step (e.g. "3 * 1.18") before chaining
+    trace.splice(existingCalcIdx, 1);
+  }
+
   const calcCall: PlannedToolCall = {
     kind: "platform",
     name: "calculator",
     arguments: {
-      expression: `${baseAmount} + (${baseAmount} * (${rate} / 100))`,
+      expression: `${baseAmount} + (${baseAmount} * (${parsedTax.rate} / 100))`,
     },
   };
   const stepIdx = trace.length + 1;
@@ -1039,6 +1139,15 @@ export async function runAgentTurn(
     if (heuristicExtras.length > 0) {
       plannedCalls = [...plannedCalls, ...heuristicExtras].slice(0, 4);
     }
+    const pendingTax = extractExplicitTaxAndAmount(lastUserMessage);
+    if (
+      pendingTax &&
+      !pendingTax.baseAmount &&
+      plannedCalls.some((c) => c.name === "order_status")
+    ) {
+      // Defer GST calculation until order_status resolves the verified base amount
+      plannedCalls = plannedCalls.filter((c) => c.name !== "calculator");
+    }
     if (plannedCalls.length === 0) {
       if (/"tool_calls"\s*:/.test(planCompletion.reply)) {
         callbacks?.onStatus?.(
@@ -1120,7 +1229,8 @@ export async function runAgentTurn(
         req.assignedMcpTools,
         req.mcpServer,
         sessionCreds,
-        i + 1
+        i + 1,
+        lastUserMessage
       );
       trace.push(step);
       callbacks?.onToolDone?.(step);
