@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import {
-  fetchConfiguredCerebrasModels,
   fetchConfiguredGeminiModels,
   getProviderEnvStatus,
   testProviderConnection,
@@ -11,14 +10,9 @@ import type { ProviderId } from "@/types/platform";
 export async function GET() {
   const sessionCreds = await readSessionCredentials();
   const statusMap = getProviderEnvStatus(sessionCreds);
-  const [geminiModels, cerebrasModels] = await Promise.all([
-    statusMap.gemini?.configured
-      ? fetchConfiguredGeminiModels(sessionCreds)
-      : Promise.resolve(undefined),
-    statusMap.cerebras?.configured
-      ? fetchConfiguredCerebrasModels(sessionCreds)
-      : Promise.resolve(undefined),
-  ]);
+  const geminiModels = statusMap.gemini?.configured
+    ? await fetchConfiguredGeminiModels(sessionCreds)
+    : undefined;
 
   const envConfigured: Record<string, boolean> = {};
   const sources: Record<string, string | null> = {};
@@ -27,12 +21,7 @@ export async function GET() {
     sources[id] = info.source;
   }
 
-  return NextResponse.json({
-    envConfigured,
-    sources,
-    geminiModels,
-    cerebrasModels,
-  });
+  return NextResponse.json({ envConfigured, sources, geminiModels });
 }
 
 export async function POST(request: Request) {

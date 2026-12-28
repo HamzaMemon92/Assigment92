@@ -60,7 +60,6 @@ export interface ProviderStatusSummary {
 
 export const LIVE_PROVIDER_IDS = new Set<string>([
   "gemini",
-  "cerebras",
   "openrouter",
   "mistral",
   "openai",
@@ -77,7 +76,6 @@ export function getProviderEnvStatus(
 ): Record<string, ProviderStatusSummary> {
   const liveIds: CredentialProviderId[] = [
     "gemini",
-    "cerebras",
     "openrouter",
     "mistral",
     "openai",
@@ -121,7 +119,7 @@ function buildSimulatedReply(
     return `[${label} · ${req.model}]\n\nComparison summary:\n• Google Gemini: Connect your Google AI Studio key in Models / Providers; Flash-Lite models keep token usage low.\n• OpenRouter: Unified multi-model gateway supporting GPT, Claude, Llama, and Qwen.\n\nTip: Paste any free API key in Models / Providers → Configure to switch from Demo Mode to live replies.`;
   }
 
-  return `[${label} · ${req.model}]\n\nSimulated reply to: "${lastUserMessage.slice(0, 140)}${lastUserMessage.length > 140 ? "..." : ""}"\n\nApplied runtime configuration:\n• Max Output Tokens: ${req.maxOutputTokens}\n• Temperature: ${req.temperature.toFixed(1)}\n• Conversation turns: ${req.messages.length}\n\nTo receive live model responses, connect a Gemini, Cerebras, OpenRouter, Mistral, OpenAI, or Ollama endpoint in Models / Providers.`;
+  return `[${label} · ${req.model}]\n\nSimulated reply to: "${lastUserMessage.slice(0, 140)}${lastUserMessage.length > 140 ? "..." : ""}"\n\nApplied runtime configuration:\n• Max Output Tokens: ${req.maxOutputTokens}\n• Temperature: ${req.temperature.toFixed(1)}\n• Conversation turns: ${req.messages.length}\n\nTo receive live model responses, connect a Gemini, OpenRouter, Mistral, OpenAI, or Ollama endpoint in Models / Providers.`;
 }
 
 function wrapFetchTimeout(label: string, err: unknown): ProviderError {
@@ -209,30 +207,6 @@ export async function fetchConfiguredGeminiModels(
   return discovered.ok && discovered.models.length > 0
     ? discovered.models
     : undefined;
-}
-
-/** Discovers currently active models for a configured Cerebras key. */
-export async function fetchConfiguredCerebrasModels(
-  sessionCreds: SessionCredentialsMap = {}
-): Promise<string[] | undefined> {
-  const { value: apiKey } = resolveCredential("cerebras", sessionCreds);
-  if (!apiKey) return undefined;
-  try {
-    const res = await fetch(OPENAI_COMPAT_PROVIDERS.cerebras.verifyEndpoint, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) return undefined;
-    const payload = (await res.json().catch(() => null)) as {
-      data?: Array<{ id?: string }>;
-    } | null;
-    const list = (payload?.data ?? [])
-      .map((m) => (typeof m.id === "string" ? m.id.trim() : ""))
-      .filter((id) => id.length > 0);
-    return list.length > 0 ? Array.from(new Set(list)) : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function buildGeminiPayload(req: LLMCompletionRequest): {
@@ -494,7 +468,7 @@ async function streamGemini(
   return { reply: clean, model: activeModel, inputTokens, outputTokens };
 }
 
-type OpenAICompatProviderId = "openrouter" | "openai" | "mistral" | "cerebras";
+type OpenAICompatProviderId = "openrouter" | "openai" | "mistral";
 
 const OPENAI_COMPAT_PROVIDERS: Record<
   OpenAICompatProviderId,
@@ -502,16 +476,9 @@ const OPENAI_COMPAT_PROVIDERS: Record<
     label: string;
     chatEndpoint: string;
     verifyEndpoint: string;
-    discoverModels?: boolean;
     extraHeaders?: Record<string, string>;
   }
 > = {
-  cerebras: {
-    label: "Cerebras",
-    chatEndpoint: "https://api.cerebras.ai/v1/chat/completions",
-    verifyEndpoint: "https://api.cerebras.ai/v1/models",
-    discoverModels: true,
-  },
   openrouter: {
     label: "OpenRouter",
     chatEndpoint: "https://openrouter.ai/api/v1/chat/completions",
@@ -572,16 +539,11 @@ function prepareOpenAICompatibleRequest(
     ...config.extraHeaders,
   };
 
-  // Keep reasoning brief on gpt-oss models so short output caps return full text replies
-  const isCerebrasGptOss =
-    providerId === "cerebras" && req.model.toLowerCase().startsWith("gpt-oss");
-
   const body = JSON.stringify({
     model: req.model,
     messages,
     max_tokens: req.maxOutputTokens,
     temperature: req.temperature,
-    ...(isCerebrasGptOss ? { reasoning_effort: "low" } : {}),
     ...(stream ? { stream: true } : {}),
   });
 
@@ -1273,27 +1235,12 @@ export async function testProviderConnection(
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(10_000),
     });
-    let availableModels: string[] | undefined;
-    if (res.ok && config.discoverModels) {
-      const payload = (await res.json().catch(() => null)) as {
-        data?: Array<{ id?: string }>;
-      } | null;
-      const list = (payload?.data ?? [])
-        .map((m) => (typeof m.id === "string" ? m.id.trim() : ""))
-        .filter((id) => id.length > 0);
-      if (list.length > 0) {
-        availableModels = Array.from(new Set(list));
-      }
-    }
     return {
       ok: res.ok,
       isSimulated: false,
       latencyMs: Date.now() - startedAt,
-      ...(availableModels ? { availableModels } : {}),
       message: res.ok
-        ? availableModels
-          ? `${config.label} API key verified (${availableModels.length} active models found).`
-          : `${config.label} API key verified.`
+        ? `${config.label} API key verified.`
         : `${config.label} rejected API key (HTTP ${res.status}).`,
     };
   }

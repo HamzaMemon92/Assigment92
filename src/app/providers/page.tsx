@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { usePlatform } from "@/context/platform-context";
 import { getRoleCapabilities } from "@/lib/auth-accounts";
 import {
-  applyDiscoveredProviderModels,
+  applyDiscoveredGeminiModels,
   syncProviderStatusAndModels,
 } from "@/lib/storage";
 import type { LLMProvider } from "@/types/platform";
@@ -50,12 +50,6 @@ const KEY_HELP_LINKS: Record<
     url: "https://aistudio.google.com/apikey",
     placeholder: "AIzaSy...",
     fieldLabel: "Google AI Studio API Key",
-  },
-  cerebras: {
-    label: "Get free key (1M tokens/day) on Cerebras Cloud",
-    url: "https://cloud.cerebras.ai/",
-    placeholder: "csk-...",
-    fieldLabel: "Cerebras API Key",
   },
   openrouter: {
     label: "Get free / routed key on OpenRouter",
@@ -123,18 +117,12 @@ export default function ProvidersPage() {
         envConfigured?: Record<string, boolean>;
         sources?: Record<string, string | null>;
         geminiModels?: string[];
-        cerebrasModels?: string[];
       };
       if (!data.envConfigured) return;
       const envMap = data.envConfigured;
       if (data.sources) setSources(data.sources);
       setState((prev) =>
-        syncProviderStatusAndModels(
-          prev,
-          envMap,
-          data.geminiModels,
-          data.cerebrasModels
-        )
+        syncProviderStatusAndModels(prev, envMap, data.geminiModels)
       );
     } finally {
       setRefreshingEnv(false);
@@ -223,12 +211,8 @@ export default function ProvidersPage() {
                 : p
             ),
           };
-          return result.availableModels?.length
-            ? applyDiscoveredProviderModels(
-                withStatus,
-                provider.id,
-                result.availableModels
-              )
+          return provider.id === "gemini" && result.availableModels?.length
+            ? applyDiscoveredGeminiModels(withStatus, result.availableModels)
             : withStatus;
         });
       }
@@ -308,18 +292,14 @@ export default function ProvidersPage() {
               : p
           ),
         };
-        return discovered?.length
-          ? applyDiscoveredProviderModels(
-              updated,
-              configProvider.id,
-              discovered
-            )
+        return configProvider.id === "gemini" && discovered?.length
+          ? applyDiscoveredGeminiModels(updated, discovered)
           : updated;
       });
       setSources((prev) => ({ ...prev, [configProvider.id]: "session" }));
       setConfigProvider((prev) => {
         if (!prev) return null;
-        if (discovered?.length) {
+        if (prev.id === "gemini" && discovered?.length) {
           const nextDefault = discovered.includes(prev.defaultModel)
             ? prev.defaultModel
             : discovered[0];
@@ -450,7 +430,7 @@ export default function ProvidersPage() {
     <div className="space-y-6">
       <PageHeader
         title="Models / Providers"
-        description="Connect your own API keys (Google AI Studio, Cerebras, OpenRouter, Mistral AI, OpenAI, or Ollama), select lightweight models, and test connections live."
+        description="Connect your own API keys (Google AI Studio, Mistral AI, OpenRouter, OpenAI, or Ollama), select lightweight models, and test connections live."
         badge={
           <Badge variant="brand" dot>
             {enabledCount} Enabled · {liveReadyCount} Connected
@@ -492,8 +472,8 @@ export default function ProvidersPage() {
           <span>
             {canManageProviders ? (
               <>
-                Click <strong>Connect Key</strong> on Google Gemini, Cerebras,
-                Mistral AI, OpenRouter, or OpenAI to verify your own API key for this
+                Click <strong>Connect Key</strong> on Google Gemini, Mistral AI,
+                OpenRouter, or OpenAI to verify your own API key for this
                 session (stored in an{" "}
                 <code className="rounded bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[11px]">
                   HttpOnly

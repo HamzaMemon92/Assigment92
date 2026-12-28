@@ -31,6 +31,23 @@ function ensureBuiltInProviders(state: PlatformState): PlatformState {
   return { ...state, providers: updatedProviders };
 }
 
+/** Inserts newly added built-in showcase agents without duplicating user-created ones. */
+function ensureBuiltInAgents(state: PlatformState): PlatformState {
+  const existingIds = new Set(state.agents.map((a) => a.id));
+  const existingNames = new Set(
+    state.agents.map((a) => a.name.trim().toLowerCase())
+  );
+  const missing = INITIAL_PLATFORM_STATE.agents.filter(
+    (a) =>
+      !existingIds.has(a.id) && !existingNames.has(a.name.trim().toLowerCase())
+  );
+  if (missing.length === 0) return state;
+  return {
+    ...state,
+    agents: [...missing, ...state.agents],
+  };
+}
+
 function migrateOpenRouterState(state: PlatformState): PlatformState {
   const seededOpenRouter = INITIAL_PLATFORM_STATE.providers.find(
     (p) => p.id === "openrouter"
@@ -122,7 +139,9 @@ export function loadPlatformState(): PlatformState {
         ? parsed.activities
         : INITIAL_PLATFORM_STATE.activities,
     };
-    return migrateOpenRouterState(ensureBuiltInProviders(hydrated));
+    return migrateOpenRouterState(
+      ensureBuiltInAgents(ensureBuiltInProviders(hydrated))
+    );
   } catch {
     return INITIAL_PLATFORM_STATE;
   }
@@ -147,24 +166,22 @@ export function clearPlatformState(): void {
   }
 }
 
-/** Syncs newly discovered models onto a live provider and updates matching agents if needed. */
-export function applyDiscoveredProviderModels(
+export function applyDiscoveredGeminiModels(
   prev: PlatformState,
-  providerId: string,
-  models?: string[]
+  geminiModels?: string[]
 ): PlatformState {
-  if (!models || models.length === 0) return prev;
-  const preferredModel = models[0];
+  if (!geminiModels || geminiModels.length === 0) return prev;
+  const preferredModel = geminiModels[0];
 
   return {
     ...prev,
     providers: prev.providers.map((p) => {
-      if (p.id !== providerId) return p;
-      const merged = Array.from(new Set([...models, ...p.models])).filter((m) =>
-        models.includes(m)
+      if (p.id !== "gemini") return p;
+      const merged = Array.from(new Set([...geminiModels, ...p.models])).filter(
+        (m) => geminiModels.includes(m) || m === p.defaultModel
       );
-      const nextModels = merged.length > 0 ? merged : models;
-      const nextDefault = nextModels.includes(p.defaultModel)
+      const nextModels = merged.length > 0 ? merged : geminiModels;
+      const nextDefault = geminiModels.includes(p.defaultModel)
         ? p.defaultModel
         : preferredModel;
       return {
@@ -174,25 +191,17 @@ export function applyDiscoveredProviderModels(
       };
     }),
     agents: prev.agents.map((agent) =>
-      agent.providerId === providerId && !models.includes(agent.model)
+      agent.providerId === "gemini" && !geminiModels.includes(agent.model)
         ? { ...agent, model: preferredModel }
         : agent
     ),
   };
 }
 
-export function applyDiscoveredGeminiModels(
-  prev: PlatformState,
-  geminiModels?: string[]
-): PlatformState {
-  return applyDiscoveredProviderModels(prev, "gemini", geminiModels);
-}
-
 export function syncProviderStatusAndModels(
   prev: PlatformState,
   envMap: Record<string, boolean>,
-  geminiModels?: string[],
-  cerebrasModels?: string[]
+  geminiModels?: string[]
 ): PlatformState {
   const updatedProviders = prev.providers.map((p) => {
     if (p.kind === "simulated") {
@@ -206,12 +215,8 @@ export function syncProviderStatusAndModels(
     };
   });
 
-  let nextState: PlatformState = { ...prev, providers: updatedProviders };
-  nextState = applyDiscoveredProviderModels(nextState, "gemini", geminiModels);
-  nextState = applyDiscoveredProviderModels(
-    nextState,
-    "cerebras",
-    cerebrasModels
+  return applyDiscoveredGeminiModels(
+    { ...prev, providers: updatedProviders },
+    geminiModels
   );
-  return nextState;
 }

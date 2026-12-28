@@ -1,6 +1,5 @@
 export type KnownProviderId =
   | "gemini"
-  | "cerebras"
   | "openrouter"
   | "mistral"
   | "ollama"

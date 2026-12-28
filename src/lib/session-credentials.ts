@@ -3,7 +3,6 @@ import type { WorkspaceRole } from "@/lib/auth-accounts";
 
 export type CredentialProviderId =
   | "gemini"
-  | "cerebras"
   | "openrouter"
   | "mistral"
   | "openai"
@@ -60,7 +59,6 @@ export async function readSessionCredentials(): Promise<SessionCredentialsMap> {
     const record = parsed as Record<string, unknown>;
     for (const key of [
       "gemini",
-      "cerebras",
       "openrouter",
       "mistral",
       "openai",
@@ -89,7 +87,6 @@ export function resolveCredential(
 
   const envMap: Record<CredentialProviderId, string | undefined> = {
     gemini: process.env.GEMINI_API_KEY,
-    cerebras: process.env.CEREBRAS_API_KEY,
     openrouter: process.env.OPENROUTER_API_KEY,
     mistral: process.env.MISTRAL_API_KEY,
     openai: process.env.OPENAI_API_KEY,

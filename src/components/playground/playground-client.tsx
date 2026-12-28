@@ -111,20 +111,31 @@ export function PlaygroundClient() {
   const queryProvider = searchParams.get("provider");
   const queryPrompt = searchParams.get("prompt");
 
-  const initialProvider = useMemo(() => {
+  const [manualProviderId, setManualProviderId] = useState<ProviderId | null>(
+    null
+  );
+
+  const selectedProviderId = useMemo(() => {
+    if (
+      manualProviderId &&
+      playableProviders.some((p) => p.id === manualProviderId)
+    ) {
+      return manualProviderId;
+    }
     if (
       queryProvider &&
       playableProviders.some((p) => p.id === queryProvider)
     ) {
       return queryProvider;
     }
+    const gemini = playableProviders.find(
+      (p) => p.id === "gemini" && p.status === "ready"
+    );
+    if (gemini) return gemini.id;
     const demo = playableProviders.find((p) => p.id === "demo");
     if (demo) return demo.id;
     return playableProviders[0]?.id ?? "demo";
-  }, [queryProvider, playableProviders]);
-
-  const [selectedProviderId, setSelectedProviderId] =
-    useState<ProviderId>(initialProvider);
+  }, [manualProviderId, queryProvider, playableProviders]);
 
   const activeProvider = useMemo(
     () =>
@@ -166,7 +177,7 @@ export function PlaygroundClient() {
   }, [messages.length, loading, streamState?.streamingContent]);
 
   const handleProviderChange = (nextId: ProviderId) => {
-    setSelectedProviderId(nextId);
+    setManualProviderId(nextId);
     const nextProvider = state.providers.find((p) => p.id === nextId);
     if (nextProvider) {
       setSelectedModel(nextProvider.defaultModel);
@@ -491,8 +502,9 @@ export function PlaygroundClient() {
                   Start a conversation
                 </h3>
                 <p className="mt-1 max-w-md text-xs text-[var(--text-muted)]">
-                  Demo Mode is active by default. Connect Google Gemini,
-                  Cerebras, Mistral AI, OpenRouter, OpenAI, or Ollama in{" "}
+                  Google Gemini is selected automatically when connected, with
+                  Auto-Fallback to Ollama (qwen2.5:1.5b) or Demo Mode. Connect
+                  more keys in{" "}
                   <Link
                     href="/providers"
                     className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
@@ -761,7 +773,7 @@ export function PlaygroundClient() {
                     href="/providers"
                     className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                   >
-                    Connect Google AI, Cerebras, Mistral, or OpenRouter key
+                    Connect Google AI, Mistral, OpenRouter, or OpenAI key
                     <ArrowRight className="h-3 w-3" />
                   </Link>
                 )}
