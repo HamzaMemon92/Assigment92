@@ -46,6 +46,34 @@ body {
   transition: background-color 150ms ease, color 150ms ease;
 }
 
+@layer base {
+  body {
+    cursor: default;
+  }
+
+  body
+    *:not(input):not(textarea):not([contenteditable="true"]):not(
+      [contenteditable=""]
+    ) {
+    caret-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    cursor: default;
+  }
+
+  pre,
+  code,
+  .select-text {
+    cursor: text;
+  }
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: rgba(100, 116, 139, 0.28) transparent;

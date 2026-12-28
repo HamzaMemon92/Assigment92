@@ -12,15 +12,19 @@ const LEGACY_OPENROUTER_MODELS = new Set([
   "qwen/qwen-2.5-72b-instruct",
 ]);
 
-/** Inserts newly added built-in providers without overwriting saved user workspaces. */
+const RETIRED_PROVIDER_IDS = new Set(["cerebras"]);
+
+/** Syncs built-in providers cleanly and prunes retired entries from cached workspaces. */
 function ensureBuiltInProviders(state: PlatformState): PlatformState {
-  const existingIds = new Set(state.providers.map((p) => p.id));
+  const prunedProviders = state.providers.filter(
+    (p) => !RETIRED_PROVIDER_IDS.has(p.id)
+  );
+  const existingIds = new Set(prunedProviders.map((p) => p.id));
   const missing = INITIAL_PLATFORM_STATE.providers.filter(
     (p) => !existingIds.has(p.id)
   );
-  if (missing.length === 0) return state;
 
-  const updatedProviders = [...state.providers];
+  const updatedProviders = [...prunedProviders];
   for (const seeded of missing) {
     const seededIndex = INITIAL_PLATFORM_STATE.providers.findIndex(
       (p) => p.id === seeded.id
@@ -28,7 +32,29 @@ function ensureBuiltInProviders(state: PlatformState): PlatformState {
     const insertAt = Math.min(seededIndex, updatedProviders.length);
     updatedProviders.splice(insertAt, 0, seeded);
   }
-  return { ...state, providers: updatedProviders };
+
+  const hasRetiredAgentProvider = state.agents.some((a) =>
+    RETIRED_PROVIDER_IDS.has(a.providerId)
+  );
+  if (
+    updatedProviders.length === state.providers.length &&
+    missing.length === 0 &&
+    !hasRetiredAgentProvider
+  ) {
+    return state;
+  }
+
+  return {
+    ...state,
+    providers: updatedProviders,
+    agents: hasRetiredAgentProvider
+      ? state.agents.map((a) =>
+          RETIRED_PROVIDER_IDS.has(a.providerId)
+            ? { ...a, providerId: "gemini", model: "gemini-3.5-flash-lite" }
+            : a
+        )
+      : state.agents,
+  };
 }
 
 /** Inserts newly added built-in showcase agents without duplicating user-created ones. */

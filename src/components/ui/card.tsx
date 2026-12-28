@@ -41,7 +41,7 @@ export function CardTitle({
 }) {
   return (
     <h2
-      className={`text-sm font-semibold tracking-tight text-[var(--text-primary)] ${className}`}
+      className={`cursor-default select-none text-sm font-semibold tracking-tight text-[var(--text-primary)] ${className}`}
     >
       {children}
     </h2>
@@ -56,7 +56,9 @@ export function CardDescription({
   className?: string;
 }) {
   return (
-    <p className={`mt-0.5 text-xs text-[var(--text-muted)] ${className}`}>
+    <p
+      className={`mt-0.5 cursor-default select-none text-xs text-[var(--text-muted)] ${className}`}
+    >
       {children}
     </p>
   );
