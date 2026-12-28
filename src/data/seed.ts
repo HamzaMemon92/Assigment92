@@ -48,6 +48,22 @@ export const INITIAL_PLATFORM_STATE: PlatformState = {
       envVarHint: "OPENROUTER_API_KEY",
     },
     {
+      id: "mistral",
+      name: "Mistral AI",
+      description: "Live inference via Mistral La Plateforme API key.",
+      kind: "live",
+      enabled: true,
+      status: "unconfigured",
+      models: [
+        "mistral-small-latest",
+        "open-mistral-nemo",
+        "codestral-latest",
+        "mistral-large-latest",
+      ],
+      defaultModel: "mistral-small-latest",
+      envVarHint: "MISTRAL_API_KEY",
+    },
+    {
       id: "ollama",
       name: "Ollama (Local / Tunneled)",
       description:

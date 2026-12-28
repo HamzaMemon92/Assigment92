@@ -58,12 +58,26 @@ export interface ProviderStatusSummary {
   source: "session" | "env" | "simulated" | null;
 }
 
+export const LIVE_PROVIDER_IDS = new Set<string>([
+  "gemini",
+  "openrouter",
+  "mistral",
+  "openai",
+  "ollama",
+]);
+
+/** Returns true when providerId is backed by a live inference adapter. */
+export function isLiveProviderId(providerId: string): boolean {
+  return LIVE_PROVIDER_IDS.has(providerId);
+}
+
 export function getProviderEnvStatus(
   sessionCreds: SessionCredentialsMap = {}
 ): Record<string, ProviderStatusSummary> {
   const liveIds: CredentialProviderId[] = [
     "gemini",
     "openrouter",
+    "mistral",
     "openai",
     "ollama",
   ];
@@ -105,7 +119,7 @@ function buildSimulatedReply(
     return `[${label} · ${req.model}]\n\nComparison summary:\n• Google Gemini: Connect your Google AI Studio key in Models / Providers; Flash-Lite models keep token usage low.\n• OpenRouter: Unified multi-model gateway supporting GPT, Claude, Llama, and Qwen.\n\nTip: Paste any free API key in Models / Providers → Configure to switch from Demo Mode to live replies.`;
   }
 
-  return `[${label} · ${req.model}]\n\nSimulated reply to: "${lastUserMessage.slice(0, 140)}${lastUserMessage.length > 140 ? "..." : ""}"\n\nApplied runtime configuration:\n• Max Output Tokens: ${req.maxOutputTokens}\n• Temperature: ${req.temperature.toFixed(1)}\n• Conversation turns: ${req.messages.length}\n\nTo receive live model responses, connect a Gemini, OpenRouter, OpenAI, or Ollama endpoint in Models / Providers.`;
+  return `[${label} · ${req.model}]\n\nSimulated reply to: "${lastUserMessage.slice(0, 140)}${lastUserMessage.length > 140 ? "..." : ""}"\n\nApplied runtime configuration:\n• Max Output Tokens: ${req.maxOutputTokens}\n• Temperature: ${req.temperature.toFixed(1)}\n• Conversation turns: ${req.messages.length}\n\nTo receive live model responses, connect a Gemini, OpenRouter, Mistral, OpenAI, or Ollama endpoint in Models / Providers.`;
 }
 
 function wrapFetchTimeout(label: string, err: unknown): ProviderError {
@@ -454,16 +468,53 @@ async function streamGemini(
   return { reply: clean, model: activeModel, inputTokens, outputTokens };
 }
 
+type OpenAICompatProviderId = "openrouter" | "openai" | "mistral";
+
+const OPENAI_COMPAT_PROVIDERS: Record<
+  OpenAICompatProviderId,
+  {
+    label: string;
+    chatEndpoint: string;
+    verifyEndpoint: string;
+    extraHeaders?: Record<string, string>;
+  }
+> = {
+  openrouter: {
+    label: "OpenRouter",
+    chatEndpoint: "https://openrouter.ai/api/v1/chat/completions",
+    verifyEndpoint: "https://openrouter.ai/api/v1/auth/key",
+    extraHeaders: {
+      "HTTP-Referer": "https://aether-ai-platform.vercel.app",
+      "X-Title": "Aether AI Control Plane",
+    },
+  },
+  openai: {
+    label: "OpenAI",
+    chatEndpoint: "https://api.openai.com/v1/chat/completions",
+    verifyEndpoint: "https://api.openai.com/v1/models",
+  },
+  mistral: {
+    label: "Mistral AI",
+    chatEndpoint: "https://api.mistral.ai/v1/chat/completions",
+    verifyEndpoint: "https://api.mistral.ai/v1/models",
+  },
+};
+
+function isOpenAICompatProviderId(id: string): id is OpenAICompatProviderId {
+  return id in OPENAI_COMPAT_PROVIDERS;
+}
+
 function prepareOpenAICompatibleRequest(
   req: LLMCompletionRequest,
-  providerId: "openrouter" | "openai",
+  providerId: OpenAICompatProviderId,
   stream: boolean
 ) {
   const { value: apiKey } = resolveCredential(
     providerId,
     req.sessionCreds ?? {}
   );
-  const label = providerId === "openrouter" ? "OpenRouter" : "OpenAI";
+  const config = OPENAI_COMPAT_PROVIDERS[providerId];
+  const label = config.label;
 
   if (!apiKey) {
     throw new ProviderError(
@@ -480,19 +531,13 @@ function prepareOpenAICompatibleRequest(
   }
   messages.push(...req.messages.filter((m) => m.role !== "system"));
 
-  const endpoint =
-    providerId === "openrouter"
-      ? "https://openrouter.ai/api/v1/chat/completions"
-      : "https://api.openai.com/v1/chat/completions";
+  const endpoint = config.chatEndpoint;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
+    ...config.extraHeaders,
   };
-  if (providerId === "openrouter") {
-    headers["HTTP-Referer"] = "https://aether-ai-platform.vercel.app";
-    headers["X-Title"] = "Aether AI Control Plane";
-  }
 
   const body = JSON.stringify({
     model: req.model,
@@ -539,7 +584,7 @@ async function throwOpenAIHttpError(
 
 async function callOpenAICompatible(
   req: LLMCompletionRequest,
-  providerId: "openrouter" | "openai"
+  providerId: OpenAICompatProviderId
 ): Promise<{
   reply: string;
   inputTokens?: number;
@@ -589,7 +634,7 @@ async function callOpenAICompatible(
 
 async function streamOpenAICompatible(
   req: LLMCompletionRequest,
-  providerId: "openrouter" | "openai",
+  providerId: OpenAICompatProviderId,
   onDelta: (chunk: string) => void
 ): Promise<{
   reply: string;
@@ -901,12 +946,7 @@ export async function streamProviderChat(
     `${req.systemPrompt ?? ""}\n${promptText}`
   );
 
-  if (
-    req.providerId !== "gemini" &&
-    req.providerId !== "openrouter" &&
-    req.providerId !== "openai" &&
-    req.providerId !== "ollama"
-  ) {
+  if (!isLiveProviderId(req.providerId)) {
     const lastUser =
       [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
     const reply = buildSimulatedReply(req, lastUser);
@@ -949,10 +989,8 @@ export async function streamProviderChat(
     };
   }
 
-  if (req.providerId === "openrouter" || req.providerId === "openai") {
-    const targetProvider =
-      req.providerId === "openrouter" ? "openrouter" : "openai";
-    const result = await streamOpenAICompatible(req, targetProvider, onDelta);
+  if (isOpenAICompatProviderId(req.providerId)) {
+    const result = await streamOpenAICompatible(req, req.providerId, onDelta);
     const inputTokens = result.inputTokens ?? estimatedInputTokens;
     const outputTokens = result.outputTokens ?? estimateTokenCount(result.reply);
     return {
@@ -995,12 +1033,7 @@ export async function runProviderChat(
     `${req.systemPrompt ?? ""}\n${promptText}`
   );
 
-  if (
-    req.providerId !== "gemini" &&
-    req.providerId !== "openrouter" &&
-    req.providerId !== "openai" &&
-    req.providerId !== "ollama"
-  ) {
+  if (!isLiveProviderId(req.providerId)) {
     const lastUser =
       [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
     const reply = buildSimulatedReply(req, lastUser);
@@ -1038,10 +1071,8 @@ export async function runProviderChat(
     };
   }
 
-  if (req.providerId === "openrouter" || req.providerId === "openai") {
-    const targetProvider =
-      req.providerId === "openrouter" ? "openrouter" : "openai";
-    const result = await callOpenAICompatible(req, targetProvider);
+  if (isOpenAICompatProviderId(req.providerId)) {
+    const result = await callOpenAICompatible(req, req.providerId);
     const inputTokens = result.inputTokens ?? estimatedInputTokens;
     const outputTokens = result.outputTokens ?? estimateTokenCount(result.reply);
     return {
@@ -1089,12 +1120,7 @@ export async function testProviderConnection(
 }> {
   const startedAt = Date.now();
 
-  if (
-    providerId !== "gemini" &&
-    providerId !== "openrouter" &&
-    providerId !== "openai" &&
-    providerId !== "ollama"
-  ) {
+  if (!isLiveProviderId(providerId)) {
     return {
       ok: true,
       isSimulated: true,
@@ -1162,19 +1188,20 @@ export async function testProviderConnection(
     };
   }
 
-  if (providerId === "openrouter") {
+  if (isOpenAICompatProviderId(providerId)) {
+    const config = OPENAI_COMPAT_PROVIDERS[providerId];
     const apiKey =
       overrideCredential?.trim() ||
-      resolveCredential("openrouter", sessionCreds).value;
+      resolveCredential(providerId, sessionCreds).value;
     if (!apiKey) {
       return {
         ok: false,
         isSimulated: false,
         latencyMs: Date.now() - startedAt,
-        message: "No OpenRouter API key configured.",
+        message: `No ${config.label} API key configured.`,
       };
     }
-    const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
+    const res = await fetch(config.verifyEndpoint, {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(10_000),
     });
@@ -1183,34 +1210,8 @@ export async function testProviderConnection(
       isSimulated: false,
       latencyMs: Date.now() - startedAt,
       message: res.ok
-        ? "OpenRouter API key verified."
-        : `OpenRouter rejected API key (HTTP ${res.status}).`,
-    };
-  }
-
-  if (providerId === "openai") {
-    const apiKey =
-      overrideCredential?.trim() ||
-      resolveCredential("openai", sessionCreds).value;
-    if (!apiKey) {
-      return {
-        ok: false,
-        isSimulated: false,
-        latencyMs: Date.now() - startedAt,
-        message: "No OpenAI API key configured.",
-      };
-    }
-    const res = await fetch("https://api.openai.com/v1/models", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    return {
-      ok: res.ok,
-      isSimulated: false,
-      latencyMs: Date.now() - startedAt,
-      message: res.ok
-        ? "OpenAI API key verified."
-        : `OpenAI rejected API key (HTTP ${res.status}).`,
+        ? `${config.label} API key verified.`
+        : `${config.label} rejected API key (HTTP ${res.status}).`,
     };
   }
 

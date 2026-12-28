@@ -1,4 +1,5 @@
 import {
+  isLiveProviderId,
   ProviderError,
   runProviderChat,
   streamProviderChat,
@@ -863,11 +864,7 @@ export async function runAgentTurn(
   const hasAnyTools =
     req.assignedTools.some((t) => t.enabled) || req.assignedMcpTools.length > 0;
 
-  const isSimulatedProvider =
-    req.agent.providerId !== "gemini" &&
-    req.agent.providerId !== "openrouter" &&
-    req.agent.providerId !== "openai" &&
-    req.agent.providerId !== "ollama";
+  const isSimulatedProvider = !isLiveProviderId(req.agent.providerId);
 
   // Simulated / Demo Mode Agent Execution
   if (isSimulatedProvider) {

@@ -1,6 +1,7 @@
 export type KnownProviderId =
   | "gemini"
   | "openrouter"
+  | "mistral"
   | "ollama"
   | "demo"
   | "openai"

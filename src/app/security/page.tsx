@@ -93,7 +93,13 @@ export default function SecurityPage() {
             string,
             { configured: boolean; source: string | null }
           > = {};
-          for (const key of ["gemini", "openrouter", "openai", "ollama"]) {
+          for (const key of [
+            "gemini",
+            "openrouter",
+            "mistral",
+            "openai",
+            "ollama",
+          ]) {
             map[key] = {
               configured: Boolean(provData.envConfigured[key]),
               source: provData.sources?.[key] ?? null,
@@ -167,6 +173,12 @@ export default function SecurityPage() {
       label: "OpenRouter",
       envVar: "OPENROUTER_API_KEY",
       status: providerCreds.openrouter,
+      href: "/providers",
+    },
+    {
+      label: "Mistral AI",
+      envVar: "MISTRAL_API_KEY",
+      status: providerCreds.mistral,
       href: "/providers",
     },
     {

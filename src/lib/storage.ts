@@ -12,6 +12,25 @@ const LEGACY_OPENROUTER_MODELS = new Set([
   "qwen/qwen-2.5-72b-instruct",
 ]);
 
+/** Inserts newly added built-in providers without overwriting saved user workspaces. */
+function ensureBuiltInProviders(state: PlatformState): PlatformState {
+  const existingIds = new Set(state.providers.map((p) => p.id));
+  const missing = INITIAL_PLATFORM_STATE.providers.filter(
+    (p) => !existingIds.has(p.id)
+  );
+  if (missing.length === 0) return state;
+
+  const updatedProviders = [...state.providers];
+  for (const seeded of missing) {
+    const seededIndex = INITIAL_PLATFORM_STATE.providers.findIndex(
+      (p) => p.id === seeded.id
+    );
+    const insertAt = Math.min(seededIndex, updatedProviders.length);
+    updatedProviders.splice(insertAt, 0, seeded);
+  }
+  return { ...state, providers: updatedProviders };
+}
+
 function migrateOpenRouterState(state: PlatformState): PlatformState {
   const seededOpenRouter = INITIAL_PLATFORM_STATE.providers.find(
     (p) => p.id === "openrouter"
@@ -103,7 +122,7 @@ export function loadPlatformState(): PlatformState {
         ? parsed.activities
         : INITIAL_PLATFORM_STATE.activities,
     };
-    return migrateOpenRouterState(hydrated);
+    return migrateOpenRouterState(ensureBuiltInProviders(hydrated));
   } catch {
     return INITIAL_PLATFORM_STATE;
   }

@@ -57,6 +57,12 @@ const KEY_HELP_LINKS: Record<
     placeholder: "sk-or-v1-...",
     fieldLabel: "OpenRouter API Key",
   },
+  mistral: {
+    label: "Get API key on Mistral Console",
+    url: "https://console.mistral.ai/api-keys",
+    placeholder: "...",
+    fieldLabel: "Mistral AI API Key",
+  },
   openai: {
     label: "Manage keys on OpenAI Platform",
     url: "https://platform.openai.com/api-keys",
@@ -424,7 +430,7 @@ export default function ProvidersPage() {
     <div className="space-y-6">
       <PageHeader
         title="Models / Providers"
-        description="Connect your own API keys (Google AI Studio, OpenRouter, OpenAI, or Ollama), select lightweight models, and test connections live."
+        description="Connect your own API keys (Google AI Studio, Mistral AI, OpenRouter, OpenAI, or Ollama), select lightweight models, and test connections live."
         badge={
           <Badge variant="brand" dot>
             {enabledCount} Enabled · {liveReadyCount} Connected
@@ -466,7 +472,7 @@ export default function ProvidersPage() {
           <span>
             {canManageProviders ? (
               <>
-                Click <strong>Connect Key</strong> on Google Gemini,
+                Click <strong>Connect Key</strong> on Google Gemini, Mistral AI,
                 OpenRouter, or OpenAI to verify your own API key for this
                 session (stored in an{" "}
                 <code className="rounded bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[11px]">
@@ -875,7 +881,7 @@ export default function ProvidersPage() {
                     required
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    placeholder="e.g. Mistral AI"
+                    placeholder="e.g. Groq / Together AI"
                     className="mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -891,7 +897,7 @@ export default function ProvidersPage() {
                     type="text"
                     value={newDescription}
                     onChange={(e) => setNewDescription(e.target.value)}
-                    placeholder="Simulated European LLM gateway"
+                    placeholder="Simulated high-speed inference gateway"
                     className="mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -907,7 +913,7 @@ export default function ProvidersPage() {
                     type="text"
                     value={newModelsText}
                     onChange={(e) => setNewModelsText(e.target.value)}
-                    placeholder="mistral-large-latest, mistral-small-latest"
+                    placeholder="llama-3.3-70b-versatile, mixtral-8x7b"
                     className="mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
