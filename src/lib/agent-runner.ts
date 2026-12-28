@@ -336,6 +336,12 @@ function normalizePlatformToolArgs(
     if (!args.timezone && typeof (args.time_zone ?? args.tz) === "string") {
       args.timezone = args.time_zone ?? args.tz;
     }
+    const hasExplicitDateInQuery =
+      Boolean(userMessage) &&
+      /\b20\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/i.test(userMessage ?? "");
+    if (!hasExplicitDateInQuery) {
+      args.date = "now";
+    }
   }
   return args;
 }
@@ -747,11 +753,12 @@ function buildToolPlannerPrompt(
 
   return `${agentInstructions}
 
-You are running inside an agent orchestrator with access ONLY to these tools:
+You are running inside an agent orchestrator (current UTC time: ${new Date().toISOString()}) with access ONLY to these tools:
 ${JSON.stringify([...platformCatalog, ...mcpCatalog], null, 2)}
 
 Instructions for tool usage:
 - Carefully read EVERY clause of the user's message. If the request asks for multiple actions (for example checking an order/ticket/profile AND calculating GST/math/SLA or searching repositories), you MUST include a separate call for EVERY requested action in "tool_calls" (do not stop after the first tool).
+- For "datetime_sla", always use {"date": "now"} unless the user explicitly gives a specific calendar date.
 - Strictly use "kind": "platform" for platform tools and "kind": "mcp" for MCP tools (for example {"kind": "mcp", "name": "get_me", "arguments": {}}).
 - For GitHub "search_repositories" / "search_issues", use GitHub search qualifiers in "query" when looking up a username/org (for example {"query": "user:<username>"} instead of a bare username) and match exact parameter names from "schema".
 - Respond ONLY with strictly valid JSON with balanced braces matching:
@@ -1264,8 +1271,8 @@ export async function runAgentTurn(
     const executedNames = trace.map((t) => t.toolName).join(", ");
     const synthesisInstruction =
       trace.length > 1
-        ? `Using ALL ${trace.length} tool results above (${executedNames}), write a complete, structured final answer using concise bullet points. Include key fields returned by EVERY executed tool (for example: order status/carrier/route/ETA, exact math/GST breakdown, GitHub profile/repos, or ticket/SLA details) — do not skip any tool's findings.`
-        : "Using the tool result above, write a clear, complete final answer with all key facts returned by the tool (never omit status, carrier, route, tracking, or exact figures).";
+        ? `Using ALL ${trace.length} tool results above (${executedNames}), write a complete, structured final answer using concise bullet points. Include key fields returned by EVERY executed tool (for example: order status/carrier/route/ETA, exact math/GST breakdown, GitHub profile/repos, or ticket/SLA details) — do not skip any tool's findings. Write plain readable currency and math text (for example ₹8,950 + 18% GST = ₹10,561.00); never output LaTeX syntax such as $...$ or \\times.`
+        : "Using the tool result above, write a clear, complete final answer with all key facts returned by the tool (never omit status, carrier, route, tracking, or exact figures). Write plain readable text; never output LaTeX syntax.";
 
     const synthesisMessages: ChatMessageInput[] = [
       ...cleanMessages,

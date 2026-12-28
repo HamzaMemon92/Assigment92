@@ -438,7 +438,7 @@ export function PlaygroundClient() {
     <div className="space-y-4">
       <PageHeader
         title="AI Playground"
-        description="Defaults to Demo Mode; connect any API key in Models / Providers to unlock live models in the selector."
+        description="Google Gemini is auto-selected when ready, with Demo Mode and Ollama Auto-Fallback available anytime."
         badge={
           <Badge variant={isSimulatedRuntime ? "simulated" : "success"} dot>
             {isSimulatedRuntime ? "Demo Mode (Simulated)" : "Live Provider"}
